@@ -1,0 +1,134 @@
+﻿@page "/boats/{Id:int}"
+@attribute [Authorize(Roles = "Administrator, ProductionManager")]
+@inject IBoatService BoatService
+@inject NavigationManager Nav
+
+<PageTitle>Лодка @_boat?.Vin</PageTitle>
+
+@if (_boat == null)
+{
+    <Spinner Class="mx-auto d-block mt-5" />
+}
+else
+{
+    <Breadcrumb>
+        <BreadcrumbItem Href="/boats">Журнал</BreadcrumbItem>
+        <BreadcrumbItem Active="true">@_boat.Vin (@_boat.ModelName)</BreadcrumbItem>
+    </Breadcrumb>
+
+    <div class="row mb-4">
+        <div class="col-md-8">
+            <Card>
+                <CardHeader Class="d-flex justify-content-between align-items-center">
+                    <h5 Class="mb-0">Основная информация</h5>
+                    <Button Color="ButtonColor.Primary" @onclick="() => _editModal.Show(_boat)">Редактировать</Button>
+                </CardHeader>
+                <CardBody>
+                    <dl class="row">
+                        <dt class="col-sm-3">VIN</dt><dd class="col-sm-9 fw-bold fs-5">@_boat.Vin</dd>
+                        <dt class="col-sm-3">Присвоенный номер</dt><dd class="col-sm-9">@(_boat.Number ?? "-")</dd>
+                        <dt class="col-sm-3">Модель</dt><dd class="col-sm-9">@_boat.ModelName</dd>
+                        <dt class="col-sm-3">Цвет</dt><dd class="col-sm-9"><Badge Color="@GetColorBadge(_boat.ColorName)">@_boat.ColorName</Badge></dd>
+                        <dt class="col-sm-3">Статус</dt><dd class="col-sm-9"><Badge Color="@GetStatusBadge(_boat.StatusSortOrder)" Class="fs-6">@_boat.StatusName</Badge></dd>
+                        <dt class="col-sm-3">Заказ-наряд</dt><dd class="col-sm-9">@(_boat.WorkOrderNumber ?? "-")</dd>
+                        <dt class="col-sm-3">Факт. размер груза</dt><dd class="col-sm-9">@(_boat.ActualCargoSize ?? "-")</dd>
+                        <dt class="col-sm-3">Исполнитель</dt><dd class="col-sm-9">@(_boat.AssignedExecutor ?? "-")</dd>
+                        <dt class="col-sm-3">ОТК (Принял)</dt><dd class="col-sm-9">@(_boat.QualityInspector ?? "-")</dd>
+                        <dt class="col-sm-3">Склад / Логистика</dt><dd class="col-sm-9">@(_boat.StorageLocation ?? "-")</dd>
+                        <dt class="col-sm-3">Отгрузка № / Дата</dt><dd class="col-sm-9">@(_boat.ShipmentNumber ?? "-") / @(_boat.ShipmentDate?.ToString("dd.MM.yyyy") ?? "-")</dd>
+                    </dl>
+                </CardBody>
+            </Card>
+        </div>
+        <div class="col-md-4">
+            <!-- Смена статуса быстро -->
+            <Card Class="mb-3">
+                <CardHeader>Сменить статус</CardHeader>
+                <CardBody>
+                    <StatusChangeModal @ref="_statusModal" OnStatusChange="HandleStatusChange" Statuses="_statuses" />
+                    <Button Color="ButtonColor.Warning" Class="w-100" @onclick="() => _statusModal.Show(_boat.StatusName, _boat.StatusSortOrder)">
+                        <Icon Name="IconName.ArrowRepeat" /> Перевести на след. этап
+                    </Button>
+                </CardBody>
+            </Card>
+            
+            <!-- Вложения PNG [1] -->
+            <Card>
+                <CardHeader Class="d-flex justify-content-between">
+                    <h5 Class="mb-0">Схемы / Чертежи (PNG)</h5>
+                    <Button Color="ButtonColor.Secondary" Size="ButtonSize.Small" @onclick="() => _uploadModal.Show()">Загрузить</Button>
+                </CardHeader>
+                <CardBody>
+                    @if (_boat.Attachments.Any())
+                    {
+                        <div class="row g-3">
+                            @foreach (var a in _boat.Attachments)
+                            {
+                                <div class="col-6">
+                                    <a href="@a.Url" target="_blank" class="text-decoration-none d-block border rounded p-2 text-center">
+                                        <img src="@a.Url" class="img-fluid mb-1" style="max-height: 80px;" alt="@a.FileName" />
+                                        <small>@a.FileName</small>
+                                    </a>
+                                </div>
+                            }
+                        </div>
+                    }
+                    else { <p class="text-muted">Нет вложений</p>; }
+                </CardBody>
+            </Card>
+        </div>
+    </div>
+
+    <!-- История статусов [1] -->
+    <Card>
+        <CardHeader>История прохождения статусов</CardHeader>
+        <CardBody>
+            <Table TableType="TableType.Striped | TableType.Bordered" Class="table-sm">
+                <thead><tr><th>Дата/Время</th><th>Было</th><th>Стало</th><th>Кто</th><th>Комментарий</th></tr></thead>
+                <tbody>
+                    @foreach (var h in _boat.History)
+                    {
+                        <tr>
+                            <td>@h.ChangedAt.ToString("dd.MM.yyyy HH:mm")</td>
+                            <td><Badge Color="secondary">@h.FromStatus</Badge></td>
+                            <td><Badge Color="primary">@h.ToStatus</Badge></td>
+                            <td>@h.ChangedByUser</td>
+                            <td>@h.Comment</td>
+                        </tr>
+                    }
+                </tbody>
+            </Table>
+        </CardBody>
+    </Card>
+
+    <!-- Модалки -->
+    <BoatModal @ref="_editModal" OnValidSubmit="HandleUpdate" Models="_models" Colors="_colors" />
+    <StatusChangeModal @ref="_statusModal" OnStatusChange="HandleStatusChange" Statuses="_statuses" />
+    <UploadAttachmentModal @ref="_uploadModal" BoatId="_boat.Id" OnUploaded="Reload" />
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    BoatDetailDto? _boat;
+    List<Model> _models = new(); List<Color> _colors = new(); List<Status> _statuses = new();
+    StatusChangeModal? _statusModal; BoatModal? _editModal; UploadAttachmentModal? _uploadModal;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _models = await RefService.GetModelsAsync();
+        _colors = await RefService.GetColorsAsync();
+        _statuses = await RefService.GetStatusesAsync();
+        await Reload();
+    }
+
+    async Task Reload()
+    {
+        _boat = await BoatService.GetByIdAsync(Id);
+        if (_boat == null) Nav.NavigateTo("/boats");
+    }
+
+    async Task HandleUpdate(UpdateBoatDto dto) { await BoatService.UpdateAsync(Id, dto, "User"); _editModal.Hide(); await Reload(); }
+    async Task HandleStatusChange(int statusId, string comment) { await BoatService.ChangeStatusAsync(Id, statusId, "User", comment); _statusModal.Hide(); await Reload(); }
+    
+    // Helpers...
+}

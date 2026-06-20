@@ -1,0 +1,12 @@
+﻿<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+    window.renderDashboardCharts = (statusData, modelData) => {
+        // Status Chart
+        const ctx1 = document.getElementById('statusChart');
+        if (ctx1 && statusData.length) new Chart(ctx1, { type: 'bar', data: { labels: statusData.map(d => d.Label), datasets: [{ label: 'Кол-во', data: statusData.map(d => d.Count), backgroundColor: 'rgba(54, 162, 235, 0.6)' }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } } });
+
+        // Model Chart
+        const ctx2 = document.getElementById('modelChart');
+        if (ctx2 && modelData.length) new Chart(ctx2, { type: 'doughnut', data: { labels: modelData.map(d => d.Label), datasets: [{ data: modelData.map(d => d.Count), backgroundColor: ['#FF6384','#36A2EB','#FFCE56','#4BC0C0','#9966FF'] }] }, options: { responsive: true, maintainAspectRatio: false } });
+    };
+</script>

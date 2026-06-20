@@ -1,0 +1,12 @@
+﻿@inherits LayoutComponentBase
+@inject IAuthorizationService Auth
+
+<div class="page">
+    <NavMenu />
+    <main class="container-fluid px-4 py-3">
+        @Body
+    </main>
+    <footer class="border-top footer text-muted text-center py-3">
+        © @DateTime.Now.Year Boat Production System | Blazor .NET 8
+    </footer>
+</div>

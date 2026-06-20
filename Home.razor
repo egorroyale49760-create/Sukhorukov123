@@ -1,0 +1,39 @@
+﻿@page "/admin/references"
+@attribute [Authorize(Roles = "Administrator")]
+@inject ReferenceDataService RefService
+
+<PageTitle>Управление справочниками</PageTitle>
+<h3>Справочники</h3>
+
+<ul class="nav nav-tabs mb-3" role="tablist">
+    <li class="nav-item"><button class="nav-link @(_tab==0?"active":"")" @onclick="()=>_tab=0">Модели (@_models.Count)</button></li>
+    <li class="nav-item"><button class="nav-link @(_tab==1?"active":"")" @onclick="()=>_tab=1">Цвета (@_colors.Count)</button></li>
+    <li class="nav-item"><button class="nav-link @(_tab==2?"active":"")" @onclick="()=>_tab=2">Статусы (@_statuses.Count)</button></li>
+</ul>
+
+@if (_tab == 0) { <ReferenceGrid Items="_models" OnAdd="AddModel" OnUpdate="UpdateModel" OnDelete="DeleteModel" NameField="Name" ExtraField="@(m => m.IsServiceModel ? "Служебная" : "")" /> }
+@if (_tab == 1) { <ReferenceGrid Items="_colors" OnAdd="AddColor" OnUpdate="UpdateColor" OnDelete="DeleteColor" NameField="Name" ExtraField="@(c => c.HexCode)" ColorField="HexCode" /> }
+@if (_tab == 2) { <StatusGrid Items="_statuses" OnUpdateOrder="ReorderStatuses" /> }
+
+@code {
+    int _tab = 0;
+    List<Model> _models = new(); List<Color> _colors = new(); List<Status> _statuses = new();
+
+    protected override async Task OnInitializedAsync() => await ReloadAll();
+    async Task ReloadAll() { _models = await RefService.GetModelsAsync(); _colors = await RefService.GetColorsAsync(); _statuses = await RefService.GetStatusesAsync(); }
+
+    // Models
+    async Task AddModel(string name, bool isService) { await RefService.AddModelAsync(name, isService); await ReloadAll(); }
+    async Task UpdateModel(Model m) { await RefService.UpdateModelAsync(m); await ReloadAll(); }
+    async Task DeleteModel(int id) { await RefService.DeleteModelAsync(id); await ReloadAll(); }
+    
+    // Colors (аналогично)
+    async Task AddColor(string name, string hex) { await RefService.AddColorAsync(name, hex); await ReloadAll(); }
+    async Task UpdateColor(Color c) { _db.Colors.Update(c); await _db.SaveChangesAsync(); await ReloadAll(); } // Упрощенно
+    async Task DeleteColor(int id) { var c = await _db.Colors.FindAsync(id); if(c!=null){_db.Remove(c); await _db.SaveChangesAsync(); await ReloadAll();} }
+    
+    // Statuses
+    async Task ReorderStatuses(Dictionary<int,int> map) { await RefService.ReorderStatusesAsync(map); await ReloadAll(); }
+
+    [Inject] ApplicationDbContext _db { get; set; } = default!;
+}

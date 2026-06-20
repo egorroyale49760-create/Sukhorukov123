@@ -1,0 +1,88 @@
+﻿@page "/"
+@attribute [Authorize(Roles = "Administrator, ProductionManager")]
+@inject IBoatService BoatService
+@inject ReferenceDataService RefService
+
+<PageTitle>Дашборд производства</PageTitle>
+
+<Breadcrumb><BreadcrumbItem Active="true">Дашборд</BreadcrumbItem></Breadcrumb>
+
+<div class="row mb-4">
+    <div class="col-md-3"><Card><CardBody Class="text-center"><h3 Class="text-primary">@_stats.TotalBoats</h3><small>Всего лодок в базе</small></CardBody></Card></div>
+    <div class="col-md-3"><Card><CardBody Class="text-center"><h3 Class="text-warning">@_stats.InProgress</h3><small>В производстве (до Отгрузки)</small></CardBody></Card></div>
+    <div class="col-md-3"><Card><CardBody Class="text-center"><h3 Class="text-success">@_stats.Shipped</h3><small>Отгружено</small></CardBody></Card></div>
+    <div class="col-md-3"><Card><CardBody Class="text-center"><h3 Class="text-danger">@_stats.Overdue</h3><small>Просрочено (план < сегодня)</small></CardBody></Card></div>
+</div>
+
+<div class="row mb-4">
+    <div class="col-md-8">
+        <Card><CardHeader>Распределение по статусам (Канбан-сводка)</CardHeader><CardBody>
+            <Canvas Id="statusChart" Height="300"></Canvas>
+        </CardBody></Card>
+    </div>
+    <div class="col-md-4">
+        <Card><CardHeader>По моделям (Топ-5)</CardHeader><CardBody>
+            <Canvas Id="modelChart" Height="300"></Canvas>
+        </CardBody></Card>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-12">
+        <Card><CardHeader>Последние обновления</CardHeader><CardBody>
+            <Table TableType="TableType.Striped | TableType.Bordered" Class="table-sm">
+                <thead><tr><th>VIN</th><th>Модель</th><th>Был статус</th><th>Стал статус</th><th>Когда</th><th>Кто</th></tr></thead>
+                <tbody>
+                    @foreach (var h in _recentHistory)
+                    { <tr><td>@h.Vin</td><td>@h.Model</td><td><Badge Color="secondary">@h.From</Badge></td><td><Badge Color="primary">@h.To</Badge></td><td>@h.When.ToString("dd.MM HH:mm")</td><td>@h.By</td></tr> }
+                </tbody>
+            </Table>
+        </CardBody></Card>
+    </div>
+</div>
+
+@code {
+    class Stats { public int TotalBoats, InProgress, Shipped, Overdue; }
+    class HistItem { public string Vin, Model, From, To, By; public DateTime When; }
+    
+    Stats _stats = new(); List<HistItem> _recentHistory = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var all = await BoatService.GetFilteredAsync(new BoatFilterDto { PageSize = 10000 });
+        var boats = all.Items;
+        
+        _stats.TotalBoats = boats.Count;
+        _stats.Shipped = boats.Count(b => b.StatusSortOrder >= 10); // "отгружено"
+        _stats.InProgress = boats.Count(b => b.StatusSortOrder > 1 && b.StatusSortOrder < 10);
+        _stats.Overdue = boats.Count(b => b.EstimatedCompletionDate.HasValue && b.EstimatedCompletionDate < DateTime.Today && b.StatusSortOrder < 10);
+
+        // История (последние 20 изменений по всем лодкам)
+        var ids = boats.Select(b => b.Id).ToList();
+        var histories = new List<HistItem>();
+        foreach (var id in ids.Take(50)) // Ограничим для перфоманса
+        {
+            var h = await BoatService.GetHistoryAsync(id);
+            var boat = boats.First(b => b.Id == id);
+            foreach (var item in h.Take(3)) 
+                histories.Add(new HistItem { Vin = boat.Vin, Model = boat.ModelName, From = item.FromStatus, To = item.ToStatus, When = item.ChangedAt, By = item.ChangedByUser ?? "-" });
+        }
+        _recentHistory = histories.OrderByDescending(x => x.When).Take(20).ToList();
+
+        // JS Charts (Chart.js) - рендерим после рендера компонента
+        await Task.Delay(100);
+        await RenderCharts();
+    }
+
+    async Task RenderCharts()
+    {
+        // Status Chart Data
+        var statusGroups = _recentHistory.GroupBy(x => x.To).Select(g => new { Label = g.Key, Count = g.Count() }).ToList();
+        // Model Chart Data
+        var modelGroups = _recentHistory.GroupBy(x => x.Model).Select(g => new { Label = g.Key, Count = g.Count() }).OrderByDescending(x => x.Count).Take(5).ToList();
+
+        await JS.InvokeVoidAsync("renderDashboardCharts", statusGroups, modelGroups);
+    }
+
+    [Inject] IJSRuntime JS { get; set; } = default!;
+}

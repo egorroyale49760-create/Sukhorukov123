@@ -1,0 +1,184 @@
+﻿@page "/boats"
+@attribute [Authorize(Roles = "Administrator, ProductionManager")]
+@inject IBoatService BoatService
+@inject ReferenceDataService RefService
+@inject NavigationManager Nav
+
+<PageTitle>Журнал производства лодок</PageTitle>
+
+<Breadcrumb>
+    <BreadcrumbItem>Главная</BreadcrumbItem>
+    <BreadcrumbItem Active="true">Журнал лодок</BreadcrumbItem>
+</Breadcrumb>
+
+<!-- Панель фильтров и поиска [1] -->
+<Card Class="mb-3">
+    <CardBody>
+        <form @onsubmit:preventDefault="ApplyFilters">
+            <div class="row g-3 align-items-end">
+                <div class="col-md-3">
+                    <label class="form-label">Поиск по VIN</label>
+                    <input @bind="_filter.SearchVin" class="form-control" placeholder="Введите VIN..." />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Модель</label>
+                    <Select Class="form-select" @bind-Value="_filter.ModelId" TValue="int?">
+                        <SelectOption Value="@(null)">Все</SelectOption>
+                        @foreach (var m in _models) { <SelectOption Value="@m.Id">@m.Name</SelectOption> }
+                    </Select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Цвет</label>
+                    <Select Class="form-select" @bind-Value="_filter.ColorId" TValue="int?">
+                        <SelectOption Value="@(null)">Все</SelectOption>
+                        @foreach (var c in _colors) { <SelectOption Value="@c.Id">@c.Name</SelectOption> }
+                    </Select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Статус</label>
+                    <Select Class="form-select" @bind-Value="_filter.StatusId" TValue="int?">
+                        <SelectOption Value="@(null)">Все</SelectOption>
+                        @foreach (var s in _statuses) { <SelectOption Value="@s.Id">@s.Name</SelectOption> }
+                    </Select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Исполнитель</label>
+                    <input @bind="_filter.Executor" class="form-control" placeholder="ФИО..." />
+                </div>
+                <div class="col-md-1">
+                    <Button Type="ButtonType.Submit" Color="ButtonColor.Primary" Class="w-100">Применить</Button>
+                </div>
+            </div>
+        </form>
+    </CardBody>
+</Card>
+
+<!-- Таблица [1] -->
+<Card>
+    <CardHeader>
+        <div class="d-flex justify-content-between align-items-center">
+            <h5 Class="mb-0">Список лодок (@_totalCount)</h5>
+            <Button Color="ButtonColor.Success" @onclick="OpenCreateModal">+ Новая лодка</Button>
+        </div>
+    </CardHeader>
+    <CardBody>
+        @if (_isLoading)
+        {
+            <Spinner Size="SpinnerSize.Medium" Class="mx-auto d-block" />
+        }
+        else
+        {
+            <Table TableType="TableType.Striped | TableType.Bordered | TableType.Hover" Class="table-sm">
+                <thead>
+                    <tr>
+                        <th @onclick="() => Sort('Vin')">VIN @SortIcon("Vin")</th>
+                        <th @onclick="() => Sort('Number')">Номер @SortIcon("Number")</th>
+                        <th @onclick="() => Sort('ModelName')">Модель @SortIcon("ModelName")</th>
+                        <th @onclick="() => Sort('ColorName')">Цвет</th>
+                        <th @onclick="() => Sort('StatusName')">Статус @SortIcon("StatusName")</th>
+                        <th @onclick="() => Sort('AssignedExecutor')">Исполнитель @SortIcon("AssignedExecutor")</th>
+                        <th @onclick="() => Sort('EstimatedCompletionDate')">Срок @SortIcon("EstimatedCompletionDate")</th>
+                        <th @onclick="() => Sort('UpdatedAt')">Обновлено @SortIcon("UpdatedAt")</th>
+                        <th style="width: 120px;">Действия</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var boat in _boats)
+                    {
+                        <tr Class="@GetRowClass(boat)">
+                            <td>@boat.Vin</td>
+                            <td>@boat.Number</td>
+                            <td>@boat.ModelName</td>
+                            <td>
+                                <Badge Color="@GetColorBadge(boat.ColorName)">@boat.ColorName</Badge>
+                            </td>
+                            <td>
+                                <Badge Color="@GetStatusBadge(boat.StatusSortOrder)">@boat.StatusName</Badge>
+                            </td>
+                            <td>@boat.AssignedExecutor</td>
+                            <td>@(boat.EstimatedCompletionDate?.ToString("dd.MM.yyyy") ?? "-")</td>
+                            <td>@boat.UpdatedAt.ToString("dd.MM HH:mm")</td>
+                            <td>
+                                <ButtonGroup>
+                                    <Button Color="ButtonColor.Info" Size="ButtonSize.Small" @onclick="() => ViewDetails(boat.Id)" Title="Просмотр/Редакт"><Icon Name="IconName.Eye" /></Button>
+                                    @if (IsProductionManagerOrAdmin())
+                                    {
+                                        <Button Color="ButtonColor.Warning" Size="ButtonSize.Small" @onclick="() => OpenStatusModal(boat)" Title="Сменить статус"><Icon Name="IconName.ArrowRepeat" /></Button>
+                                    }
+                                </ButtonGroup>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </Table>
+
+            <!-- Пагинация -->
+            <Pagination Class="mt-3 justify-content-center"
+                        TotalItems="_totalCount"
+                        PageSize="_filter.PageSize"
+                        CurrentPage="_filter.Page"
+                        OnPageChanged="OnPageChanged" />
+        }
+    </CardBody>
+</Card>
+
+<!-- Модалки (Create, Edit, Status) -->
+<BoatModal @ref="_createModal" OnValidSubmit="HandleCreate" Models="_models" Colors="_colors" />
+<BoatModal @ref="_editModal" OnValidSubmit="HandleUpdate" Models="_models" Colors="_colors" />
+<StatusChangeModal @ref="_statusModal" OnStatusChange="HandleStatusChange" Statuses="_statuses" />
+
+@code {
+    // Состояние
+    BoatFilterDto _filter = new();
+    List<BoatListDto> _boats = new();
+    int _totalCount;
+    bool _isLoading = true;
+    
+    List<Model> _models = new();
+    List<Color> _colors = new();
+    List<Status> _statuses = new();
+    
+    BoatModal? _createModal; BoatModal? _editModal; StatusChangeModal? _statusModal;
+    int _editingBoatId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _models = await RefService.GetModelsAsync();
+        _colors = await RefService.GetColorsAsync();
+        _statuses = await RefService.GetStatusesAsync();
+        await LoadData();
+    }
+
+    async Task LoadData()
+    {
+        _isLoading = true;
+        var res = await BoatService.GetFilteredAsync(_filter);
+        _boats = res.Items;
+        _totalCount = res.TotalCount;
+        _isLoading = false;
+    }
+
+    void ApplyFilters() { _filter.Page = 1; _ = LoadData(); }
+    void OnPageChanged(int page) { _filter.Page = page; _ = LoadData(); }
+    void Sort(string col) { _filter.SortDesc = _filter.SortBy == col ? !_filter.SortDesc : false; _filter.SortBy = col; _ = LoadData(); }
+    string SortIcon(string col) => _filter.SortBy == col ? (_filter.SortDesc ? " ▼" : " ▲") : "";
+
+    void OpenCreateModal() => _createModal?.Show();
+    async Task HandleCreate(CreateBoatDto dto) { await BoatService.CreateAsync(dto, "CurrentUser"); _createModal?.Hide(); await LoadData(); }
+
+    void ViewDetails(int id) => Nav.NavigateTo($"/boats/{id}");
+    
+    void OpenStatusModal(BoatListDto boat) { _editingBoatId = boat.Id; _statusModal?.Show(boat.StatusName, boat.StatusSortOrder); }
+    async Task HandleStatusChange(int statusId, string comment) 
+    { 
+        await BoatService.ChangeStatusAsync(_editingBoatId, statusId, "CurrentUser", comment); 
+        _statusModal?.Hide(); 
+        await LoadData(); 
+    }
+
+    // UI Helpers
+    string GetRowClass(BoatListDto b) => b.StatusSortOrder >= 10 ? "table-success" : (b.StatusSortOrder >= 6 ? "table-info" : "");
+    string GetStatusBadge(int order) => order >= 10 ? "success" : order >= 6 ? "info" : order >= 4 ? "warning" : "secondary";
+    string GetColorBadge(string name) => name switch { "Крас" or "Оранж" => "danger", "Зел" or "Лайм" => "success", "Сер" or "Графит" => "secondary", "Белый" => "light text-dark", _ => "primary" };
+    bool IsProductionManagerOrAdmin() => true; // Проверка через AuthenticationStateProvider в реальном приложении
+}
